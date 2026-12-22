@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v1.19.1 (2026-12-22)
+
+### Bug Fixes
+
+- **deps**: Anyio and certifi to their CVE-fixed releases
+  ([`368470e`](https://github.com/celine-eu/celine-policies/commit/368470e554d34d0927d5a2d3fa62fc08ea81aa83))
+
+- **keycloak**: Base image 26.8.4 (JDK 21.0.13.1.2, CVE-2026-114938)
+  ([`6640ee6`](https://github.com/celine-eu/celine-policies/commit/6640ee69b67391b9da52a321335463e2af51b52d))
+
+
 ## v1.19.0 (2026-11-24)
 
 ### Features
