@@ -340,7 +340,15 @@ class KeycloakAdminClient:
         "role_list",
         "saml_organization",
         "AuthnContextClassRef",
+        # Keycloak 26.8.2+: the Admin REST API audience (`ADMIN_API_SCOPE`).
+        "kc-admin-api",
     }
+
+    #: Keycloak 26.8.2 checks the audience of every Admin REST API call: a token
+    #: without this client scope gets 401, whatever roles it carries. The upgrade
+    #: creates the scope in every realm but assigns it only to `admin-cli` and
+    #: `security-admin-console`, never to our own service accounts.
+    ADMIN_API_SCOPE = "kc-admin-api"
 
     def __init__(self, settings: KeycloakSettings):
         self._settings = settings
@@ -1329,6 +1337,23 @@ class KeycloakAdminClient:
         logger.info(
             "Added '%s' to default scopes of client %s", scope_name, client_uuid
         )
+
+    async def ensure_admin_api_scope(self, client_uuid: str) -> bool:
+        """Ensure `ADMIN_API_SCOPE` is a default scope of the client.
+
+        For a client that calls the Admin REST API (Keycloak 26.8.2+ audience
+        check). A realm without the scope (Keycloak before 26.8.2) is left as it
+        is. Idempotent. Returns True when the scope was assigned now.
+        """
+        scope = await self.get_client_scope_by_name(self.ADMIN_API_SCOPE)
+        if scope is None:
+            return False
+        current = await self.get_client_default_scopes(client_uuid)
+        if any(s.get("name") == self.ADMIN_API_SCOPE for s in current):
+            return False
+        await self.add_client_default_scope(client_uuid, scope["id"])
+        logger.info("Added '%s' to default scopes of client %s", self.ADMIN_API_SCOPE, client_uuid)
+        return True
 
     # -------------------------------------------------------------------------
     # Protocol Mappers (Audience)

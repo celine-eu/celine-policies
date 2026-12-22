@@ -118,6 +118,8 @@ class BootstrapClientPlan:
     roles: list[dict[str, Any]] = field(default_factory=list)
     #: Roles the client is to hold that the server does not have (refused before any write).
     unknown_roles: list[str] = field(default_factory=list)
+    #: Master's `kc-admin-api` scope id, when the client lacks it (Keycloak 26.8.2+).
+    admin_api_scope: str | None = None
 
     @property
     def changes(self) -> list[SettingChange]:
@@ -131,6 +133,11 @@ class BootstrapClientPlan:
         if self.roles:
             names = sorted(r["name"] for r in self.roles)
             out.append(SettingChange(f"client {self.client_id} realm roles", None, names, CLIENT_SOURCE))
+        if self.admin_api_scope:
+            out.append(SettingChange(
+                f"client {self.client_id} default scopes", None,
+                KeycloakAdminClient.ADMIN_API_SCOPE, CLIENT_SOURCE,
+            ))
         return out
 
 
@@ -160,6 +167,18 @@ async def plan_bootstrap_client(
         if full.get("serviceAccountsEnabled"):
             sa_user = await master.get_service_account_user(full["id"])
             held = await master.get_user_realm_role_names(sa_user["id"])
+
+    # Keycloak 26.8.2+ refuses Admin API calls without this scope; before that it does not exist.
+    scope = await master.get_client_scope_by_name(KeycloakAdminClient.ADMIN_API_SCOPE)
+    if scope is not None:
+        has = False
+        if client is not None:
+            has = any(
+                s.get("name") == KeycloakAdminClient.ADMIN_API_SCOPE
+                for s in await master.get_client_default_scopes(client["id"])
+            )
+        if not has:
+            plan.admin_api_scope = scope["id"]
 
     for name in BOOTSTRAP_MASTER_REALM_ROLES:
         if name in held:
@@ -205,6 +224,9 @@ async def apply_bootstrap_client(
             await master.put_client(uuid, rep)
             if plan.secret and await master.get_client_secret(uuid) != secret:
                 raise PlatformDeclarationError(f"{plan.client_id}: the configured secret did not take")
+
+    if plan.admin_api_scope:
+        await master.add_client_default_scope(uuid, plan.admin_api_scope)
 
     if plan.roles:
         sa_user = await master.get_service_account_user(uuid)

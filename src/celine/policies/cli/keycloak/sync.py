@@ -1864,6 +1864,8 @@ async def apply_sync_plan(
             # token: `resource_access` comes back empty and every Admin API call
             # is a 403 with the roles plainly assigned in the console.
             await client.ensure_realm_management_audience_mapper(client_uuid)
+            # Keycloak 26.8.2+: without it every Admin API call is a 401.
+            await client.ensure_admin_api_scope(client_uuid)
             await client.assign_realm_management_roles(
                 client_uuid, list(rm_action.roles)
             )

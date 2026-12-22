@@ -91,6 +91,9 @@ class JobRealm(FlowsFake, FakeRealm):
     async def ensure_realm_management_audience_mapper(self, *args):
         pass
 
+    async def ensure_admin_api_scope(self, *args):
+        return False
+
     async def assign_realm_management_roles(self, *args):
         pass
 

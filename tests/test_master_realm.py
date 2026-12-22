@@ -172,6 +172,81 @@ class TestTheBootstrapClient:
         assert "admin" in master.sa_roles[f"sa-uuid-{CLIENT}"]["realm"]
 
 
+CONVERGED_CLIENT = {
+    "clientId": CLIENT, "enabled": True, "publicClient": False, "bearerOnly": False,
+    "serviceAccountsEnabled": True, "standardFlowEnabled": False, "implicitFlowEnabled": False,
+    "directAccessGrantsEnabled": False, "clientAuthenticatorType": "client-secret",
+    "_realm_roles": ["admin"],
+}
+
+
+class TestTheAdminApiScope:
+    """Keycloak 26.8.2 answers 401 to any Admin API call whose token lacks `kc-admin-api`;
+    its upgrade assigns the scope to `admin-cli` and the console only."""
+
+    @pytest.mark.asyncio
+    async def test_a_converged_client_without_the_scope_gets_it_as_a_default(self):
+        """@verifies REQ-0016"""
+        master = MasterFake(client=dict(CONVERGED_CLIENT), secret=SECRET, admin_api_scope=True)
+        await master.authenticate_admin_user()
+
+        plan = await plan_client(master)
+        assert [c.key for c in plan.changes] == [f"client {CLIENT} default scopes"]
+        await apply_bootstrap_client(master, plan, secret=SECRET)
+
+        assert master.default_scopes[f"uuid-{CLIENT}"] == {"kc-admin-api"}
+        assert (await plan_client(master)).changes == []
+
+    @pytest.mark.asyncio
+    async def test_a_new_client_is_created_with_the_scope(self):
+        """@verifies REQ-0016"""
+        master = MasterFake(admin_api_scope=True)
+        await master.authenticate_admin_user()
+
+        await apply_bootstrap_client(master, await plan_client(master), secret=SECRET)
+
+        assert master.default_scopes[f"uuid-{CLIENT}"] == {"kc-admin-api"}
+
+    @pytest.mark.asyncio
+    async def test_before_26_8_2_there_is_no_scope_and_nothing_changes(self):
+        master = MasterFake(client=dict(CONVERGED_CLIENT), secret=SECRET)
+        await master.authenticate_admin_user()
+
+        assert (await plan_client(master)).changes == []
+
+    def test_sync_never_strips_it_as_undeclared(self):
+        assert KeycloakAdminClient.ADMIN_API_SCOPE in KeycloakAdminClient.BUILTIN_SCOPES
+
+
+class TestEnsureAdminApiScope:
+    class Realm(KeycloakAdminClient):
+        def __init__(self, *, scope: bool, assigned: set[str]):
+            self.scope, self.assigned, self.added = scope, set(assigned), []
+
+        async def get_client_scope_by_name(self, name):
+            return {"id": "sid", "name": name} if self.scope and name == "kc-admin-api" else None
+
+        async def get_client_default_scopes(self, uuid):
+            return [{"name": n} for n in self.assigned]
+
+        async def add_client_default_scope(self, uuid, scope_id):
+            self.added.append((uuid, scope_id))
+            self.assigned.add("kc-admin-api")
+
+    @pytest.mark.asyncio
+    async def test_it_is_assigned_once(self):
+        realm = self.Realm(scope=True, assigned={"roles"})
+        assert await realm.ensure_admin_api_scope("u1") is True
+        assert await realm.ensure_admin_api_scope("u1") is False
+        assert realm.added == [("u1", "sid")]
+
+    @pytest.mark.asyncio
+    async def test_a_realm_without_the_scope_is_left_alone(self):
+        realm = self.Realm(scope=False, assigned=set())
+        assert await realm.ensure_admin_api_scope("u1") is False
+        assert realm.added == []
+
+
 # ---------------------------------------------------------------------------
 # The guard: only the bootstrap client's own token hardens master
 # ---------------------------------------------------------------------------

@@ -208,8 +208,14 @@ class MasterFake(FlowsFake):
 
     def __init__(self, *, admins: dict[str, dict[str, Any]] | None = None,
                  client: dict[str, Any] | None = None, target_realms: tuple[str, ...] = ("celine",),
-                 secret: str | None = None, realm: dict[str, Any] | None = None):
+                 secret: str | None = None, realm: dict[str, Any] | None = None,
+                 admin_api_scope: bool = False):
         self.realm = dict(realm or {"bruteForceProtected": False})
+        # Keycloak 26.8.2+ creates `kc-admin-api` in every realm; before, there is none.
+        self.client_scopes = {"kc-admin-api": {"id": "scope-kc-admin-api", "name": "kc-admin-api"}} \
+            if admin_api_scope else {}
+        # client uuid -> default scope names
+        self.default_scopes: dict[str, set[str]] = {}
         self.writes: list[tuple] = []
         self.init_flows(organization=False)
         self.identity: AuthIdentity | None = None
@@ -286,6 +292,18 @@ class MasterFake(FlowsFake):
 
     async def get_client_secret(self, uuid):
         return self.secrets[uuid]
+
+    async def get_client_scope_by_name(self, name):
+        scope = self.client_scopes.get(name)
+        return dict(scope) if scope else None
+
+    async def get_client_default_scopes(self, uuid):
+        return [{"name": n} for n in sorted(self.default_scopes.get(uuid, set()))]
+
+    async def add_client_default_scope(self, uuid, scope_id):
+        name = next(n for n, sc in self.client_scopes.items() if sc["id"] == scope_id)
+        self.writes.append(("client-default-scope", uuid, name, self.identity))
+        self.default_scopes.setdefault(uuid, set()).add(name)
 
     async def create_client(self, *, client_id, name, description, secret, service_account_enabled):
         self.writes.append(("create-client", client_id, self.identity))

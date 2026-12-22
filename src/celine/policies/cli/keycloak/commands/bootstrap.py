@@ -640,6 +640,7 @@ async def _ensure_admin_client(
         # Ensure audience mapper is present (token must include realm-management)
         typer.echo("Ensuring realm-management audience mapper...")
         await client.ensure_realm_management_audience_mapper(client_uuid)
+        await client.ensure_admin_api_scope(client_uuid)
 
         # Ensure service account has the required roles
         typer.echo("Ensuring realm-management roles...")
@@ -668,6 +669,7 @@ async def _ensure_admin_client(
     # Add audience mapper before assigning roles
     typer.echo("Adding realm-management audience mapper...")
     await client.ensure_realm_management_audience_mapper(client_uuid)
+    await client.ensure_admin_api_scope(client_uuid)
 
     # Assign realm-management roles
     typer.echo("Assigning realm-management roles...")
