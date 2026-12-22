@@ -307,6 +307,11 @@ class SyncPlan:
         default_factory=list
     )
 
+    # Keycloak 26.8.2+: clients declaring realm administration that already hold
+    # their roles but lack `kc-admin-api` (a realm upgraded across 26.8.2). Those
+    # missing roles get the scope with their grant instead.
+    admin_api_scope_to_add: list[str] = field(default_factory=list)
+
     # Orphans (exist in Keycloak but not in config)
     orphan_scopes: list[str] = field(default_factory=list)
     orphan_clients: list[str] = field(default_factory=list)
@@ -334,6 +339,7 @@ class SyncPlan:
             or self.admin_permissions_to_update
             or self.admin_permissions_to_remove
             or self.realm_management_roles_to_grant
+            or self.admin_api_scope_to_add
         )
 
     @property
@@ -471,6 +477,11 @@ class SyncPlan:
                     f"(holds {held})"
                 )
 
+        if self.admin_api_scope_to_add:
+            lines.append("Admin REST API scope to add (Keycloak 26.8.2+):")
+            for client_id in self.admin_api_scope_to_add:
+                lines.append(f"  + {client_id} -> {KeycloakAdminClient.ADMIN_API_SCOPE}")
+
         if self.orphan_scopes:
             lines.append(
                 f"Orphan scopes (use --prune to delete): {len(self.orphan_scopes)}"
@@ -531,6 +542,9 @@ class SyncResult:
 
     # Realm-wide administration, as (client_id, role) pairs.
     realm_management_roles_granted: list[tuple[str, str]] = field(default_factory=list)
+
+    # Clients given `kc-admin-api` apart from a role grant.
+    admin_api_scope_added: list[str] = field(default_factory=list)
 
     # What an additive run left in place: `HeldBack.lines()`, one per removal.
     held_back: list[str] = field(default_factory=list)
@@ -629,6 +643,14 @@ class SyncResult:
             )
             for client_id, role in self.realm_management_roles_granted:
                 lines.append(f"  ! {client_id} -> realm-management:{role}")
+
+        if self.admin_api_scope_added:
+            lines.append(
+                f"Added {KeycloakAdminClient.ADMIN_API_SCOPE} to "
+                f"{len(self.admin_api_scope_added)} client(s)"
+            )
+            for client_id in self.admin_api_scope_added:
+                lines.append(f"  + {client_id}")
 
         if self.held_back:
             lines.append(
@@ -1103,6 +1125,15 @@ def compute_sync_plan(
                         held=held,
                     )
                 )
+            elif (
+                current.admin_api_scope_available
+                and client_config.client_id in current.clients
+                and KeycloakAdminClient.ADMIN_API_SCOPE
+                not in current.client_default_scopes.get(client_config.client_id, set())
+            ):
+                # The roles alone are not enough on 26.8.2+: every Admin API call
+                # is a 401 until the token carries this scope.
+                plan.admin_api_scope_to_add.append(client_config.client_id)
 
     # -------------------------------------------------------------------------
     # oauth2_proxy audience mappers
@@ -1876,6 +1907,31 @@ async def apply_sync_plan(
             result.errors.append(
                 f"Failed to grant realm-management roles to "
                 f"{rm_action.client_id}: {e}"
+            )
+
+    for scope_client_id in plan.admin_api_scope_to_add:
+        if dry_run:
+            logger.info(
+                "[DRY RUN] Would add %s to %s",
+                KeycloakAdminClient.ADMIN_API_SCOPE,
+                scope_client_id,
+            )
+            result.admin_api_scope_added.append(scope_client_id)
+            continue
+        try:
+            existing = await client.get_client_by_client_id(scope_client_id)
+            if not existing:
+                result.errors.append(
+                    f"Cannot add {KeycloakAdminClient.ADMIN_API_SCOPE} to "
+                    f"{scope_client_id}: client not found"
+                )
+                continue
+            await client.ensure_admin_api_scope(existing["id"])
+            result.admin_api_scope_added.append(scope_client_id)
+        except Exception as e:
+            result.errors.append(
+                f"Failed to add {KeycloakAdminClient.ADMIN_API_SCOPE} to "
+                f"{scope_client_id}: {e}"
             )
 
     # -------------------------------------------------------------------------

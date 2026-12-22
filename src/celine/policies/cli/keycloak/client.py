@@ -183,6 +183,8 @@ class CurrentState:
     scopes: dict[str, dict[str, Any]] = field(default_factory=dict)
     clients: dict[str, dict[str, Any]] = field(default_factory=dict)
     client_default_scopes: dict[str, set[str]] = field(default_factory=dict)
+    #: The realm has `kc-admin-api` (Keycloak 26.8.2+). Builtin, so not in `scopes`.
+    admin_api_scope_available: bool = False
     client_optional_scopes: dict[str, set[str]] = field(default_factory=dict)
 
     # Audience mappers currently on each client.
@@ -2150,6 +2152,8 @@ class KeycloakAdminClient:
         scopes = await self.list_client_scopes()
         for scope in scopes:
             name = scope.get("name", "")
+            if name == self.ADMIN_API_SCOPE:
+                state.admin_api_scope_available = True
             if name and name not in self.BUILTIN_SCOPES:
                 state.scopes[name] = scope
 

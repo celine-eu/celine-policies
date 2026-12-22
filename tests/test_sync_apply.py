@@ -980,3 +980,53 @@ class TestPruneProtectsWhatTheConfigDependsOn:
         )
 
         assert result.clients_deleted == ["oauth2_proxy", "svc-orphan"]
+
+
+# ---------------------------------------------------------------------------
+# Keycloak 26.8.2+: the Admin REST API scope apart from a role grant
+# ---------------------------------------------------------------------------
+
+
+class TestAdminApiScope:
+    async def test_the_scope_is_added_to_the_client(self, kc: MagicMock):
+        kc.get_client_by_client_id = AsyncMock(return_value={"id": "uuid-provisioning"})
+        kc.ensure_admin_api_scope = AsyncMock(return_value=True)
+
+        result = await apply_sync_plan(
+            kc,
+            SyncPlan(admin_api_scope_to_add=["svc-provisioning"]),
+            KeycloakConfig(),
+            CurrentState(),
+        )
+
+        kc.ensure_admin_api_scope.assert_awaited_once_with("uuid-provisioning")
+        assert result.admin_api_scope_added == ["svc-provisioning"]
+        assert result.success is True
+
+    async def test_dry_run_reports_it_and_writes_nothing(self, kc: MagicMock):
+        kc.ensure_admin_api_scope = AsyncMock()
+
+        result = await apply_sync_plan(
+            kc,
+            SyncPlan(admin_api_scope_to_add=["svc-provisioning"]),
+            KeycloakConfig(),
+            CurrentState(),
+            dry_run=True,
+        )
+
+        kc.ensure_admin_api_scope.assert_not_awaited()
+        assert result.admin_api_scope_added == ["svc-provisioning"]
+
+    async def test_a_failure_is_collected_not_raised(self, kc: MagicMock):
+        kc.get_client_by_client_id = AsyncMock(return_value={"id": "uuid-provisioning"})
+        kc.ensure_admin_api_scope = AsyncMock(side_effect=RuntimeError("401"))
+
+        result = await apply_sync_plan(
+            kc,
+            SyncPlan(admin_api_scope_to_add=["svc-provisioning"]),
+            KeycloakConfig(),
+            CurrentState(),
+        )
+
+        assert result.admin_api_scope_added == []
+        assert any("svc-provisioning" in e for e in result.errors)

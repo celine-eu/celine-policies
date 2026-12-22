@@ -300,3 +300,65 @@ def test_onboarding_can_call_the_provisioning_service_before_it_does():
     assert "svc-provisioning" in onboarding.desired_audiences(
         config.build_prefix_to_client_map()
     )
+
+
+# --- Keycloak 26.8.2+: the Admin REST API scope -----------------------------
+
+
+def an_upgraded_state(default_scopes: set[str]) -> CurrentState:
+    """A realm upgraded across 26.8.2: the account already holds its roles."""
+    state = a_state({"svc-provisioning": {"manage-users", "manage-realm"}})
+    state.admin_api_scope_available = True
+    state.clients = {"svc-provisioning": {"id": "uuid-provisioning"}}
+    state.client_default_scopes = {"svc-provisioning": set(default_scopes)}
+    return state
+
+
+def test_a_client_holding_its_roles_but_not_the_admin_api_scope_gets_it():
+    """The upgrade case: the roles were granted before 26.8.2, so no grant is
+    planned, and without the scope every Admin API call of the client is a 401."""
+    plan = compute_sync_plan(
+        a_config(a_client(roles=["manage-users", "manage-realm"])),
+        an_upgraded_state({"roles"}),
+    )
+
+    assert plan.realm_management_roles_to_grant == []
+    assert plan.admin_api_scope_to_add == ["svc-provisioning"]
+    assert plan.has_changes
+    assert "kc-admin-api" in plan.summary()
+
+
+def test_a_client_already_holding_the_admin_api_scope_plans_nothing():
+    plan = compute_sync_plan(
+        a_config(a_client(roles=["manage-users", "manage-realm"])),
+        an_upgraded_state({"roles", "kc-admin-api"}),
+    )
+
+    assert plan.admin_api_scope_to_add == []
+
+
+def test_a_realm_before_26_8_2_is_left_without_the_scope():
+    state = an_upgraded_state({"roles"})
+    state.admin_api_scope_available = False
+
+    plan = compute_sync_plan(
+        a_config(a_client(roles=["manage-users", "manage-realm"])), state
+    )
+
+    assert plan.admin_api_scope_to_add == []
+
+
+def test_a_client_declaring_no_realm_administration_does_not_get_the_scope():
+    state = an_upgraded_state({"roles"})
+    state.clients["svc-grid"] = {"id": "uuid-grid"}
+    state.client_default_scopes["svc-grid"] = {"roles"}
+
+    plan = compute_sync_plan(
+        a_config(
+            a_client(roles=["manage-users", "manage-realm"]),
+            ClientConfig(client_id="svc-grid", name="svc-grid"),
+        ),
+        state,
+    )
+
+    assert plan.admin_api_scope_to_add == ["svc-provisioning"]

@@ -160,12 +160,15 @@ cut off halfway. Each run:
 client scope `kc-admin-api` (an audience check). Their upgrade creates the scope in every
 realm but assigns it only to Keycloak's own `admin-cli` and `security-admin-console`.
 `bootstrap` gives it, as a default scope, to its master client and to the admin CLI client,
-and `sync` to every client declaring `realm_management_roles` (`svc-provisioning`); a realm
-without the scope (Keycloak before 26.8.2) is left alone, and `sync` never removes it as
-undeclared. **Upgrading an existing deployment across 26.8.2**: the bootstrap client's token
-is already refused, so it cannot add the scope to itself, and the admin user has a second
-factor. Add `kc-admin-api` once by hand (admin console, master, Clients,
-`svc-celine-policies-bootstrap`, Client scopes, Add client scope, Default), then restart the
+and `sync` to every client declaring `realm_management_roles` (`svc-provisioning`), also one
+that already holds its roles; a realm without the scope (Keycloak before 26.8.2) is left
+alone, and `sync` never removes it as undeclared. **Upgrading an existing deployment across
+26.8.2**: the bootstrap client's token is already refused, so it cannot add the scope to
+itself, and the admin user has a second factor. Either add `kc-admin-api` once by hand (admin
+console, master, Clients, `svc-celine-policies-bootstrap`, Client scopes, Add client scope,
+Default), or turn Keycloak's audience check off for one run
+(`KC_SPI_ADMIN__AUDIENCE_CHECK_ENABLED=false`; a build option, so the start rebuilds), let
+`bootstrap` and `sync` converge, and start Keycloak again without it. Then restart the
 bootstrap; it converges the rest.
 
 Outside dev, without `CELINE_KEYCLOAK_BOOTSTRAP_CLIENT_SECRET` (or with one shorter than 32
