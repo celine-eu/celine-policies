@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v1.19.2 (2026-12-22)
+
+### Bug Fixes
+
+- **keycloak**: Image on Keycloak 26.8.4 (JDK 21.0.13.1.2, CVE-2026-114938)
+  ([`bbf0afc`](https://github.com/celine-eu/celine-policies/commit/bbf0afc78d3201a0f8a47bc60c7a493c0a9fd30e))
+
+- **keycloak**: Kc-admin-api scope on the admin clients (Keycloak 26.8.2 audience check)
+  ([`9c204bd`](https://github.com/celine-eu/celine-policies/commit/9c204bd95cf722e55e18a02a06a3f3d2d5e0e2c9))
+
+
 ## v1.19.1 (2026-12-22)
 
 ### Bug Fixes
