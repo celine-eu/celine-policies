@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v1.19.3 (2026-12-22)
+
+### Bug Fixes
+
+- **keycloak**: Sync adds kc-admin-api to a client already holding its realm roles
+  ([`40a405b`](https://github.com/celine-eu/celine-policies/commit/40a405b6f8942b91d90066663abc4eb1ac9bbc09))
+
+
 ## v1.19.2 (2026-12-22)
 
 ### Bug Fixes
